@@ -1,0 +1,370 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>WWE Trump Cards 2011</title>
+    <script src="https://cdn.tailwindcss.com"></script>
+    <script src="https://cdn.socket.io/4.7.2/socket.io.min.js"></script>
+    <style>
+        .perspective { perspective: 1000px; }
+        .preserve-3d { transform-style: preserve-3d; }
+        .backface-hidden { backface-visibility: hidden; }
+        .flip-180 { transform: rotateY(180deg); }
+        
+        /* Cloudy Sky-Blue card back styling matching Screenshot 2026-06-06 at 6.45.52 PM.jpg */
+        .wwe-classic-back {
+            background: linear-gradient(135deg, #a3d8f8 0%, #60b3f0 50%, #2f8ad2 100%);
+            box-shadow: inset 0 0 40px rgba(255,255,255,0.4);
+        }
+        .wwe-scratch-font {
+            font-family: 'Impact', sans-serif;
+            -webkit-text-stroke: 1.5px #1e40af;
+            text-shadow: 2px 2px 0px rgba(255,255,255,0.8);
+        }
+    </style>
+</head>
+<body class="bg-slate-900 text-white font-sans min-h-screen p-4 overflow-x-hidden">
+
+    <!-- LOBBY SCREEN -->
+    <div id="lobby" class="max-w-md mx-auto mt-12 bg-slate-800 p-8 rounded-xl shadow-2xl border border-slate-700">
+        <h1 class="text-3xl font-black mb-6 text-center text-amber-400 tracking-wider">WWE TRUMP CARDS</h1>
+        
+        <div class="mb-6">
+            <label class="block text-xs uppercase font-black text-slate-400 tracking-widest mb-2 text-center">Select Game Deck Size</label>
+            <div class="grid grid-cols-3 gap-2">
+                <button onclick="setDeckSize('20')" id="btn-20" class="size-btn py-2 font-bold rounded-lg bg-slate-700 border border-slate-600 hover:bg-slate-600 transition">20 Cards</button>
+                <button onclick="setDeckSize('40')" id="btn-40" class="size-btn py-2 font-bold rounded-lg bg-slate-700 border border-slate-600 hover:bg-slate-600 transition">40 Cards</button>
+                <button onclick="setDeckSize('whole')" id="btn-whole" class="size-btn py-2 font-bold rounded-lg bg-blue-600 border border-blue-400 transition">All 35</button>
+            </div>
+        </div>
+
+        <button onclick="createRoom()" class="w-full bg-blue-600 hover:bg-blue-500 py-3 rounded-lg font-bold mb-4 transition-transform active:scale-95">Create New Room</button>
+        <div class="my-4 text-center text-slate-500 font-bold">- OR -</div>
+        <input id="roomInput" type="text" placeholder="Enter 4-Digit Room Code" class="w-full bg-slate-900 border border-slate-700 p-3 rounded-lg mb-4 text-center text-xl tracking-widest uppercase">
+        <button onclick="joinRoom()" class="w-full bg-emerald-600 hover:bg-emerald-500 py-3 rounded-lg font-bold transition-transform active:scale-95">Join Room</button>
+        <div id="waitingMsg" class="hidden mt-6 text-center text-amber-400 animate-pulse font-bold">Room created: <span id="displayCode" class="text-white bg-slate-700 px-2 py-1 rounded"></span>. Waiting for opponent...</div>
+    </div>
+
+    <!-- MAIN GAME BOARD ARENA VIEW -->
+    <div id="gameBoard" class="hidden max-w-4xl mx-auto flex flex-col gap-6">
+        <div class="flex justify-between bg-slate-800 p-4 rounded-xl items-center border border-slate-700 shadow-lg">
+            <div id="turnIndicator" class="px-4 py-2 bg-emerald-500/20 text-emerald-400 rounded-full font-bold uppercase text-sm">Your Turn</div>
+            <div class="text-right font-bold">
+                <div class="text-blue-400">Your Cards: <span id="myCount" class="text-xl">--</span></div>
+                <div class="text-red-400 text-sm">Opponent: <span id="oppCount">--</span></div>
+            </div>
+        </div>
+
+        <div class="grid grid-cols-1 md:grid-cols-3 gap-6 items-center">
+            <!-- Player 1 Static Display Card (Left Side) -->
+            <div class="flex flex-col items-center">
+                <div class="w-64 h-96 bg-gradient-to-b from-blue-700 via-slate-800 to-slate-950 rounded-2xl p-3 shadow-2xl border-2 border-blue-500 flex flex-col justify-between relative">
+                    <div class="flex justify-between items-center">
+                        <h2 id="cardName" class="text-lg font-black uppercase tracking-wide text-white truncate max-w-[170px]">Loading...</h2>
+                        <span class="text-[9px] bg-blue-600 px-2 py-0.5 rounded-full font-bold uppercase">YOU</span>
+                    </div>
+                    <div class="w-full h-48 my-2 rounded-lg bg-slate-950 border border-slate-800 flex items-center justify-center overflow-hidden">
+                        <img id="cardImage" src="" alt="Wrestler" class="w-full h-full object-cover object-top hidden">
+                        <div id="cardImgPlaceholder" class="text-slate-600 text-2xl font-bold">🥊</div>
+                    </div>
+                    <div class="text-[10px] text-slate-400 text-center uppercase tracking-wider border-b border-slate-800 pb-1">SmackDown vs Raw</div>
+                </div>
+            </div>
+
+            <!-- Middle Tie Clash Stack -->
+            <div id="clashZone" class="text-center opacity-0 transition-opacity duration-500">
+                <div class="text-4xl mb-2 animate-bounce">⚔️</div>
+                <div class="text-amber-400 font-black text-sm tracking-widest">CLASH POOL</div>
+                <div id="middleCount" class="text-4xl font-black text-white">0</div>
+            </div>
+
+            <!-- Enemy Card Frame Container (Right Side 3D Flipper) -->
+            <div class="perspective w-full h-96 flex justify-center">
+                <div id="oppCardInner" class="w-64 h-full relative preserve-3d transition-transform duration-700 ease-in-out">
+                    
+                    <!-- AUTHENTIC REGIONAL TRUMP DECK BACKING -->
+                    <div class="absolute w-full h-full wwe-classic-back border-4 border-white rounded-2xl flex flex-col items-center justify-between p-4 shadow-2xl backface-hidden">
+                        <div class="w-full text-center border-b-2 border-blue-800/20 pb-1 text-[11px] font-black tracking-widest text-blue-900/60 uppercase">Trump Cards</div>
+                        <div class="wwe-scratch-font text-7xl font-black text-white select-none italic tracking-tighter my-auto transform -rotate-12">W</div>
+                        <div class="text-center font-serif text-blue-900 font-bold text-sm tracking-tight leading-none mb-1">
+                            World Wrestling<br><span class="text-xs tracking-normal font-sans font-black uppercase">Entertainment</span>
+                        </div>
+                    </div>
+
+                    <!-- Mini Face-up Reveal Board State -->
+                    <div id="oppCardFront" class="absolute w-full h-full bg-gradient-to-b from-red-800 via-slate-800 to-slate-950 border-2 border-red-500 rounded-2xl p-3 flex flex-col justify-between text-center shadow-2xl backface-hidden flip-180">
+                        <div class="flex justify-between items-center">
+                            <h2 id="oppCardName" class="text-lg font-black uppercase tracking-wide text-white truncate max-w-[170px]">Name</h2>
+                            <span class="text-[9px] bg-red-600 px-2 py-0.5 rounded-full font-bold uppercase">ENEMY</span>
+                        </div>
+                        <div class="w-full h-48 my-2 rounded-lg bg-slate-950 border border-slate-800 flex items-center justify-center overflow-hidden">
+                            <img id="oppCardImage" src="" alt="Enemy" class="w-full h-full object-cover object-top hidden">
+                        </div>
+                        <div class="mt-auto border-t border-red-500/30 pt-2 w-full">
+                            <span id="oppStatLabel" class="text-[10px] text-red-400 font-bold uppercase tracking-wider">Stat</span>
+                            <div id="oppStatValue" class="text-xl font-black text-white">--</div>
+                        </div>
+                    </div>
+
+                </div>
+            </div>
+        </div>
+
+        <!-- Metric User Dashboard Interaction Panel -->
+        <div class="grid grid-cols-2 md:grid-cols-5 gap-3" id="statButtons">
+            <button onclick="playTurn('rank')" class="stat-btn bg-slate-800 border border-slate-700 p-3 rounded-lg hover:bg-blue-600 transition disabled:opacity-50">
+                <div class="text-xs text-slate-400">RANK</div><div id="stat-rank" class="text-xl font-bold">--</div>
+            </button>
+            <button onclick="playTurn('fights')" class="stat-btn bg-slate-800 border border-slate-700 p-3 rounded-lg hover:bg-blue-600 transition disabled:opacity-50">
+                <div class="text-xs text-slate-400">FIGHTS</div><div id="stat-fights" class="text-xl font-bold">--</div>
+            </button>
+            <button onclick="playTurn('height')" class="stat-btn bg-slate-800 border border-slate-700 p-3 rounded-lg hover:bg-blue-600 transition disabled:opacity-50">
+                <div class="text-xs text-slate-400">HEIGHT</div><div id="stat-height" class="text-xl font-bold">--</div>
+            </button>
+            <button onclick="playTurn('weight')" class="stat-btn bg-slate-800 border border-slate-700 p-3 rounded-lg hover:bg-blue-600 transition disabled:opacity-50">
+                <div class="text-xs text-slate-400">WEIGHT</div><div id="stat-weight" class="text-xl font-bold">--</div>
+            </button>
+            <div class="grid grid-cols-2 gap-2 col-span-2 md:col-span-1">
+                <button onclick="playTurn('chest')" class="stat-btn bg-slate-800 border border-slate-700 p-2 rounded-lg hover:bg-blue-600 transition text-center disabled:opacity-50">
+                    <div class="text-[10px] text-slate-400">CHEST</div><div id="stat-chest" class="text-sm font-bold">--</div>
+                </button>
+                <button onclick="playTurn('biceps')" class="stat-btn bg-slate-800 border border-slate-700 p-2 rounded-lg hover:bg-blue-600 transition text-center disabled:opacity-50">
+                    <div class="text-[10px] text-slate-400">BICEPS</div><div id="stat-biceps" class="text-sm font-bold">--</div>
+                </button>
+            </div>
+        </div>
+    </div>
+
+    <!-- THE FULL SCREEN POPUP COMPARISON SHOWDOWN CANVAS -->
+    <div id="showdownOverlay" class="fixed inset-0 bg-slate-950/95 z-50 flex-col items-center justify-center transition-opacity duration-500 opacity-0 backdrop-blur-lg hidden pointer-events-none p-4">
+        
+        <!-- Big Dynamic Round Result Text Banner -->
+        <div id="sdResult" class="text-4xl md:text-6xl font-black uppercase text-center mb-6 tracking-wide drop-shadow-lg transform scale-50 opacity-0 transition-all duration-500">
+            YOU WIN!
+        </div>
+
+        <div class="flex flex-row items-center justify-center w-full max-w-4xl gap-4 md:gap-16">
+            
+            <!-- FULL CARD 1 POPUP: YOUR ENTIRE ATTRIBUTE BLOCK -->
+            <div id="sdCardP1" class="w-64 md:w-72 bg-gradient-to-b from-blue-900 via-slate-800 to-slate-950 rounded-2xl p-4 shadow-2xl border-2 border-blue-500 transform -translate-x-20 opacity-0 transition-all duration-700 flex flex-col justify-between shrink-0">
+                <div class="flex justify-between items-center border-b border-blue-500/20 pb-1">
+                    <h3 id="sdP1Name" class="font-black text-xl text-white uppercase truncate max-w-[160px]">John Cena</h3>
+                    <span class="text-[9px] bg-blue-600 px-2 py-0.5 rounded-full font-bold">YOU</span>
+                </div>
+                <div class="w-full h-40 my-2 rounded-lg bg-slate-950 overflow-hidden border border-slate-800">
+                    <img id="sdP1Image" src="" alt="You" class="w-full h-full object-cover object-top">
+                </div>
+                
+                <!-- Stat Sheet Block Lists -->
+                <div class="space-y-1 text-xs font-bold" id="sdP1Rows">
+                    <div id="row-p1-rank" class="flex justify-between p-1.5 rounded bg-slate-900/50"><span>RANK</span><span id="sdP1-rank">--</span></div>
+                    <div id="row-p1-fights" class="flex justify-between p-1.5 rounded bg-slate-900/50"><span>FIGHTS</span><span id="sdP1-fights">--</span></div>
+                    <div id="row-p1-height" class="flex justify-between p-1.5 rounded bg-slate-900/50"><span>HEIGHT</span><span id="sdP1-height">--</span></div>
+                    <div id="row-p1-weight" class="flex justify-between p-1.5 rounded bg-slate-900/50"><span>WEIGHT</span><span id="sdP1-weight">--</span></div>
+                    <div id="row-p1-chest" class="flex justify-between p-1.5 rounded bg-slate-900/50"><span>CHEST</span><span id="sdP1-chest">--</span></div>
+                    <div id="row-p1-biceps" class="flex justify-between p-1.5 rounded bg-slate-900/50"><span>BICEPS</span><span id="sdP1-biceps">--</span></div>
+                </div>
+            </div>
+
+            <!-- Middle VS Clash Node -->
+            <div id="sdCenter" class="flex flex-col items-center justify-center transform scale-50 opacity-0 transition-all duration-700 shrink-0">
+                <span class="text-xs uppercase tracking-widest text-slate-500 font-bold">BATTLING ON</span>
+                <div id="sdStatLabel" class="text-lg md:text-2xl font-black px-4 py-2 border border-amber-500/40 bg-amber-500/10 text-amber-400 rounded-xl mt-1 uppercase tracking-wider shadow">BICEPS</div>
+                <div class="text-2xl md:text-4xl font-serif italic text-slate-700 font-black mt-6">VS</div>
+            </div>
+
+            <!-- FULL CARD 2 POPUP: THE ENEMY'S ENTIRE ATTRIBUTE BLOCK -->
+            <div id="sdCardP2" class="w-64 md:w-72 bg-gradient-to-b from-red-900 via-slate-800 to-slate-950 rounded-2xl p-4 shadow-2xl border-2 border-red-500 transform translate-x-20 opacity-0 transition-all duration-700 flex flex-col justify-between shrink-0">
+                <div class="flex justify-between items-center border-b border-red-500/20 pb-1">
+                    <h3 id="sdP2Name" class="font-black text-xl text-white uppercase truncate max-w-[160px]">Undertaker</h3>
+                    <span class="text-[9px] bg-red-600 px-2 py-0.5 rounded-full font-bold">ENEMY</span>
+                </div>
+                <div class="w-full h-40 my-2 rounded-lg bg-slate-950 overflow-hidden border border-slate-800">
+                    <img id="sdP2Image" src="" alt="Opponent" class="w-full h-full object-cover object-top">
+                </div>
+                
+                <!-- Stat Sheet Block Lists -->
+                <div class="space-y-1 text-xs font-bold" id="sdP2Rows">
+                    <div id="row-p2-rank" class="flex justify-between p-1.5 rounded bg-slate-900/50"><span>RANK</span><span id="sdP2-rank">--</span></div>
+                    <div id="row-p2-fights" class="flex justify-between p-1.5 rounded bg-slate-900/50"><span>FIGHTS</span><span id="sdP2-fights">--</span></div>
+                    <div id="row-p2-height" class="flex justify-between p-1.5 rounded bg-slate-900/50"><span>HEIGHT</span><span id="sdP2-height">--</span></div>
+                    <div id="row-p2-weight" class="flex justify-between p-1.5 rounded bg-slate-900/50"><span>WEIGHT</span><span id="sdP2-weight">--</span></div>
+                    <div id="row-p2-chest" class="flex justify-between p-1.5 rounded bg-slate-900/50"><span>CHEST</span><span id="sdP2-chest">--</span></div>
+                    <div id="row-p2-biceps" class="flex justify-between p-1.5 rounded bg-slate-900/50"><span>BICEPS</span><span id="sdP2-biceps">--</span></div>
+                </div>
+            </div>
+
+        </div>
+    </div>
+
+    <script>
+        const socket = io('https://wwe-trump-backend.onrender.com'); 
+        let currentRoom = "";
+        let selectedDeckSize = "whole";
+
+        function setDeckSize(size) {
+            selectedDeckSize = size;
+            document.querySelectorAll('.size-btn').forEach(btn => btn.classList.replace('bg-blue-600', 'bg-slate-700'));
+            document.getElementById(`btn-${size}`).classList.replace('bg-slate-700', 'bg-blue-600');
+        }
+
+        function createRoom() { socket.emit('create_room', { deckSize: selectedDeckSize }); }
+        function joinRoom() {
+            const code = document.getElementById('roomInput').value;
+            if (code) { currentRoom = code; socket.emit('join_room', code); }
+        }
+
+        socket.on('room_created', (code) => {
+            currentRoom = code;
+            document.getElementById('displayCode').innerText = code;
+            document.getElementById('waitingMsg').classList.remove('hidden');
+        });
+
+        socket.on('game_started', () => {
+            document.getElementById('lobby').classList.add('hidden');
+            document.getElementById('gameBoard').classList.remove('hidden');
+        });
+
+        socket.on('state_update', (data) => {
+            // Instantly clear full-screen popup out of the view window on a new round update
+            const overlay = document.getElementById('showdownOverlay');
+            overlay.classList.replace('opacity-100', 'opacity-0');
+            setTimeout(() => overlay.classList.replace('flex', 'hidden'), 500);
+            
+            document.getElementById('oppCardInner').classList.remove('flip-180');
+
+            if(data.myCard.image) {
+                document.getElementById('cardImage').src = data.myCard.image;
+                document.getElementById('cardImage').classList.remove('hidden');
+                document.getElementById('cardImgPlaceholder').classList.add('hidden');
+            }
+
+            document.getElementById('cardName').innerText = data.myCard.name;
+            document.getElementById('stat-rank').innerText = "#" + data.myCard.stats.rank;
+            document.getElementById('stat-fights').innerText = data.myCard.stats.fights;
+            document.getElementById('stat-height').innerText = data.myCard.stats.height;
+            document.getElementById('stat-weight').innerText = data.myCard.stats.weight + ' lbs';
+            document.getElementById('stat-chest').innerText = data.myCard.stats.chest + '"';
+            document.getElementById('stat-biceps').innerText = data.myCard.stats.biceps + '"';
+            
+            document.getElementById('myCount').innerText = data.myCount;
+            document.getElementById('oppCount').innerText = data.oppCount;
+            
+            if (data.middleCount > 0) {
+                document.getElementById('clashZone').classList.remove('opacity-0');
+                document.getElementById('middleCount').innerText = data.middleCount;
+            } else {
+                document.getElementById('clashZone').classList.add('opacity-0');
+            }
+
+            const indicator = document.getElementById('turnIndicator');
+            const buttons = document.querySelectorAll('.stat-btn');
+            
+            if (data.isMyTurn) {
+                indicator.innerText = "YOUR TURN";
+                indicator.className = "px-4 py-2 bg-emerald-500/20 text-emerald-400 rounded-full font-bold uppercase text-sm animate-pulse";
+                buttons.forEach(btn => btn.disabled = false);
+            } else {
+                indicator.innerText = "OPPONENT'S TURN";
+                indicator.className = "px-4 py-2 bg-slate-700 text-slate-400 rounded-full font-bold uppercase text-sm";
+                buttons.forEach(btn => btn.disabled = true);
+            }
+        });
+
+        socket.on('round_result', (data) => {
+            document.querySelectorAll('.stat-btn').forEach(btn => btn.disabled = true);
+            
+            let myCardData, oppCardData;
+            if(document.getElementById('cardName').innerText.toUpperCase() === data.p1Card.name.toUpperCase()) {
+                myCardData = data.p1Card; oppCardData = data.p2Card;
+            } else {
+                myCardData = data.p2Card; oppCardData = data.p1Card;
+            }
+
+            // Bind values to small underlying 3D board card element
+            if(oppCardData.image) {
+                document.getElementById('oppCardImage').src = oppCardData.image;
+                document.getElementById('oppCardImage').classList.remove('hidden');
+            }
+            document.getElementById('oppCardName').innerText = oppCardData.name;
+            document.getElementById('oppStatLabel').innerText = data.statCalled;
+            
+            let oppValFormatted = oppCardData.stats[data.statCalled];
+            if(data.statCalled === 'biceps' || data.statCalled === 'chest') oppValFormatted += '"';
+            if(data.statCalled === 'weight') oppValFormatted += ' lbs';
+            if(data.statCalled === 'rank') oppValFormatted = '#' + oppValFormatted;
+            
+            document.getElementById('oppStatValue').innerText = oppValFormatted;
+            document.getElementById('oppCardInner').classList.add('flip-180');
+
+            // --- POPULATE THE LARGE COMPARISON SHOWDOWN POPUP DATA ---
+            document.getElementById('sdStatLabel').innerText = data.statCalled;
+            
+            // Player 1 Popup Mapping
+            document.getElementById('sdP1Name').innerText = myCardData.name;
+            document.getElementById('sdP1Image').src = myCardData.image || '';
+            document.getElementById('sdP1-rank').innerText = '#' + myCardData.stats.rank;
+            document.getElementById('sdP1-fights').innerText = myCardData.stats.fights;
+            document.getElementById('sdP1-height').innerText = myCardData.stats.height;
+            document.getElementById('sdP1-weight').innerText = myCardData.stats.weight + ' lbs';
+            document.getElementById('sdP1-chest').innerText = myCardData.stats.chest + '"';
+            document.getElementById('sdP1-biceps').innerText = myCardData.stats.biceps + '"';
+
+            // Player 2 Popup Mapping
+            document.getElementById('sdP2Name').innerText = oppCardData.name;
+            document.getElementById('sdP2Image').src = oppCardData.image || '';
+            document.getElementById('sdP2-rank').innerText = '#' + oppCardData.stats.rank;
+            document.getElementById('sdP2-fights').innerText = oppCardData.stats.fights;
+            document.getElementById('sdP2-height').innerText = oppCardData.stats.height;
+            document.getElementById('sdP2-weight').innerText = oppCardData.stats.weight + ' lbs';
+            document.getElementById('sdP2-chest').innerText = oppCardData.stats.chest + '"';
+            document.getElementById('sdP2-biceps').innerText = oppCardData.stats.biceps + '"';
+
+            // Clear old row highlighting borders
+            document.querySelectorAll('[id^="row-p1-"], [id^="row-p2-"]').forEach(el => {
+                el.className = "flex justify-between p-1.5 rounded bg-slate-900/50 border border-transparent";
+            });
+
+            // Highlight the played stat rows on BOTH cards with a golden ring border configuration
+            document.getElementById(`row-p1-${data.statCalled}`).className = "flex justify-between p-1.5 rounded bg-amber-500/20 border-2 border-amber-400 text-amber-300 font-black animate-pulse shadow";
+            document.getElementById(`row-p2-${data.statCalled}`).className = "flex justify-between p-1.5 rounded bg-amber-500/20 border-2 border-amber-400 text-amber-300 font-black animate-pulse shadow";
+
+            // Format Banner Text
+            const sdResult = document.getElementById('sdResult');
+            if(data.isTie) {
+                sdResult.innerText = "TIE CLASH!"; sdResult.className = "text-4xl md:text-6xl font-black uppercase text-center mb-6 tracking-wide drop-shadow-[0_0_20px_rgba(251,191,36,0.6)] text-amber-400 transform scale-50 opacity-0 transition-all duration-500";
+            } else if (data.winner === socket.id) {
+                sdResult.innerText = "YOU WIN!"; sdResult.className = "text-4xl md:text-6xl font-black uppercase text-center mb-6 tracking-wide drop-shadow-[0_0_20px_rgba(52,211,153,0.6)] text-emerald-400 transform scale-50 opacity-0 transition-all duration-500";
+            } else {
+                sdResult.innerText = "YOU LOSE!"; sdResult.className = "text-4xl md:text-6xl font-black uppercase text-center mb-6 tracking-wide drop-shadow-[0_0_20px_rgba(239,68,68,0.6)] text-red-500 transform scale-50 opacity-0 transition-all duration-500";
+            }
+
+            // Launch popup window animation exactly 1 second after underlying board flipper runs
+            setTimeout(() => {
+                const overlay = document.getElementById('showdownOverlay');
+                overlay.classList.replace('hidden', 'flex');
+                void overlay.offsetWidth; // Repaint loop anchor
+                overlay.classList.replace('opacity-0', 'opacity-100');
+                
+                document.getElementById('sdCardP1').classList.replace('-translate-x-20', 'translate-x-0');
+                document.getElementById('sdCardP1').classList.replace('opacity-0', 'opacity-100');
+                document.getElementById('sdCardP2').classList.replace('translate-x-20', 'translate-x-0');
+                document.getElementById('sdCardP2').classList.replace('opacity-0', 'opacity-100');
+                document.getElementById('sdCenter').classList.replace('scale-50', 'scale-100');
+                document.getElementById('sdCenter').classList.replace('opacity-0', 'opacity-100');
+                sdResult.classList.replace('scale-50', 'scale-100');
+                sdResult.classList.replace('opacity-0', 'opacity-100');
+            }, 1000); 
+        });
+
+        socket.on('game_over', (winnerId) => {
+            alert(winnerId === socket.id ? "VICTORY! YOU TOOK THE WHOLE DECK!" : "DEFEATED! Game Over.");
+            location.reload();
+        });
+
+        socket.on('error', (msg) => alert(msg));
+        function playTurn(stat) { socket.emit('play_turn', { roomId: currentRoom, stat: stat }); }
+    </script>
+</body>
+</html>
